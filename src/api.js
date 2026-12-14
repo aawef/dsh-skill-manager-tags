@@ -424,8 +424,16 @@ export function createApiHandler(services, log, listSkills = null, resolveWorksp
 				return json(res, 200, { ok: true, tag: rec });
 			}
 			if (path === "/tags/rename" && method === "POST") {
-				await services.tags.rename(q("tagId"), q("name"));
-				return json(res, 200, { ok: true });
+				const tagId = q("tagId");
+				if (!tagId) return json(res, 400, { ok: false, error: "缺少 tagId" });
+				if (!services.tags.get(tagId)) return json(res, 404, { ok: false, error: `tag '${tagId}' not found` });
+				const name = String(q("name") ?? "").trim();
+				if (!name) return json(res, 400, { ok: false, error: "标签名称不能为空" });
+				if (services.tags.list().some((t) => t.name === name && t.tagId !== tagId)) {
+					return json(res, 409, { ok: false, code: "DUPLICATE_TAG_NAME", error: `标签「${name}」已存在，请换一个名称` });
+				}
+				const tag = await services.tags.rename(tagId, name);
+				return json(res, 200, { ok: true, tag });
 			}
 			if (path === "/tags/link" && method === "POST") {
 				await services.tags.linkSkill(q("skillId"), q("tagIds") ?? []);

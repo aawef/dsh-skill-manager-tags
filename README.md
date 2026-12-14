@@ -51,7 +51,8 @@ office * plugin       # 只要 office 包带来的、且是插件相关
 
 三个页签分工明确：**tag 联系 skill**（一个标签包含哪些技能）、**skill 联系 tag**
 （一个技能拥有哪些标签）、**编辑标签组**（写表达式存模板）。
-标签按来源分组（`来自:aegis 23 个 Skill`），每条带 `tagId` 和「全局删除」。
+标签按来源分组（`来自:aegis 23 个 Skill`），每条带 `tagId`、「改名」和「全局删除」；
+「改名」弹窗改完名称后，标签 ID 与技能关联不变，相关表达式自动同步改写（`tag 联系 skill` 左列的每个标签行也有同样的「改名」按钮）。
 
 ### 图 4 · 一个技能看它身上有哪些标签
 
@@ -283,7 +284,7 @@ node tools/auto-tag.mjs ... --domain ./my-domain-map.json --apply # 连领域轴
 | `/skills/tags` | GET/POST | `skillName`, `tagIds` | 读/写一个技能拥有的标签。**写是整体覆盖**，见下方警告 |
 | `/skills/reveal` | POST | `skillName` 或 `path` | 拉起文件管理器定位该技能 |
 | `/tags` | POST | `tagId`, `name` | 建标签（同名会报 `already exists`） |
-| `/tags/rename` | POST | `tagId`, `name` | 改名并同步改写所有表达式 |
+| `/tags/rename` | POST | `tagId`, `name` | 改名并同步改写所有表达式；成功返回 `{ok, tag}`，空名 400、不存在 404、重名 409 |
 | `/tags/link` | POST | `skillId`, `tagIds` | 关联 |
 | `/tags/unlink` | POST | `skillId` | 解除关联 |
 | `/tags/delete` | POST | `tagId` | 全局删除，返回 `affectedWorkspaces` |

@@ -132,17 +132,19 @@ export function createServices(repo, opts = {}) {
 		async rename(tagId, newName) {
 			const rec = tags.get(tagId);
 			if (!rec) throw new Error(`tag '${tagId}' not found`);
-			if ([...tags.values()].some((t) => t.name === newName && t.tagId !== tagId)) {
-				throw new Error(`tag name '${newName}' already exists`);
+			const name = String(newName ?? "").trim();
+			if (!name) throw new Error("标签名称不能为空");
+			if ([...tags.values()].some((t) => t.name === name && t.tagId !== tagId)) {
+				throw new Error(`tag name '${name}' already exists`);
 			}
 			const oldName = rec.name;
-			rec.name = newName; // §4.1: stable ID relations survive rename
+			rec.name = name; // §4.1: stable ID relations survive rename
 			await repo.putTag(rec);
 			// 表达式按名称引用标签 → 改名必须同步改写，否则标签组立刻变成"标签不存在"。
 			// 按 token 原位替换，保留用户原有写法（空格/括号/大小写）。
-			if (oldName !== newName) {
+			if (oldName !== name) {
 				for (const tpl of templates.values()) {
-					const next = renameTagInExpression(tpl.expression ?? "", oldName, newName);
+					const next = renameTagInExpression(tpl.expression ?? "", oldName, name);
 					if (next !== tpl.expression) {
 						tpl.expression = next;
 						tpl.updatedAt = new Date().toISOString();
@@ -152,7 +154,7 @@ export function createServices(repo, opts = {}) {
 				// 工作区标签条件同样按名称引用 → 一并改写（否则工作区条件失效）
 				for (const ws of workspaces.values()) {
 					if (typeof ws.expression !== "string") continue;
-					const next = renameTagInExpression(ws.expression, oldName, newName);
+					const next = renameTagInExpression(ws.expression, oldName, name);
 					if (next !== ws.expression) {
 						ws.expression = next;
 						ws.updatedAt = new Date().toISOString();
@@ -162,8 +164,9 @@ export function createServices(repo, opts = {}) {
 				// 对话自己的快照（own）也按名称引用 → 必须一并改写。
 				// 2026-10-31 补：此前只写 templates/workspaces，冻结的 own 会留下
 				// 指向旧名的表达式，下次打开「tag 设置」直接报"标签不存在"。
-				await renameTagInOwnConfigs((own) => renameTagInExpression(own.expression ?? "", oldName, newName));
+				await renameTagInOwnConfigs((own) => renameTagInExpression(own.expression ?? "", oldName, name));
 			}
+			return rec;
 		},
 		list() { return [...tags.values()]; },
 		get(tagId) { return tags.get(tagId); },

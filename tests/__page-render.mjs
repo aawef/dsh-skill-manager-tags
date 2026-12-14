@@ -611,6 +611,135 @@ test("SkillTagPage 底部失效区：没有失效项时不渲染该区域", () =
 	assert.ok(!allText(tree).includes("失效"));
 });
 
+
+// ── 标签改名（主页面 + tag 联系 skill 两个页面各一个「改名」按钮，共用弹窗） ──
+
+test("helpers.checkTagRename：空名/重名/未修改/标签不存在都拒绝，合法名称去首尾空白", () => {
+	const h = loadHelpers();
+	assert.equal(h.checkTagRename(TAGS, "t-a", "New A").ok, true);
+	assert.equal(h.checkTagRename(TAGS, "t-a", "  New A  ").name, "New A", "提交前应去首尾空白");
+	assert.equal(h.checkTagRename(TAGS, "t-a", "   ").ok, false);
+	assert.match(h.checkTagRename(TAGS, "t-a", "").error, /不能为空/);
+	assert.equal(h.checkTagRename(TAGS, "t-a", "B").ok, false, "与其他标签重名必须拒绝");
+	assert.match(h.checkTagRename(TAGS, "t-a", "B").error, /已存在/);
+	assert.equal(h.checkTagRename(TAGS, "t-a", "A").ok, false, "同名不算修改");
+	assert.equal(h.checkTagRename(TAGS, "t-a", "A").error, "名称未修改");
+	assert.equal(h.checkTagRename(TAGS, "missing", "X").ok, false);
+});
+
+test("主页面：每个标签行有「改名」按钮（与「全局删除」并列），点击打开改名弹窗并回显当前名称", () => {
+	const st = baseState({ view: "main" });
+	const { Section, calls } = boot(plainReact, st);
+	const tree = Section(st);
+	const renameBtns = find(tree, (n) => n.type === "button" && texts(n).join("") === "改名");
+	assert.equal(renameBtns.length, TAGS.length, "每个标签一个「改名」按钮");
+	assert.equal(find(tree, (n) => n.props?.["data-skill-tag-rename"] === "t-a").length, 1);
+	assert.equal(find(tree, (n) => n.type === "button" && texts(n).join("") === "全局删除").length, TAGS.length, "全局删除保留");
+
+	const btn = find(tree, (n) => n.props?.["data-skill-tag-rename"] === "t-b")[0];
+	btn.props.onClick();
+	const patch = calls[calls.length - 1](st);
+	assert.equal(patch.renameTagId, "t-b");
+	assert.equal(patch.renameTagName, "B", "打开时应回显当前名称");
+});
+
+test("主页面：改名弹窗渲染输入框（回显旧名）与保存/取消按钮；空名或同名时保存禁用", () => {
+	const st = baseState({ view: "main", renameTagId: "t-b", renameTagName: "B" });
+	const { Section, calls } = boot(plainReact, st);
+	const tree = Section(st);
+	const modal = find(tree, (n) => n.props?.["data-skill-tag-rename-modal"] === "t-b");
+	assert.equal(modal.length, 1, "应打开改名弹窗");
+	assert.equal(modal[0].props.role, "dialog");
+	const nameInput = find(modal[0], (n) => n.type === "input" && n.props?.placeholder === "新的标签名称");
+	assert.equal(nameInput.length, 1);
+	assert.equal(nameInput[0].props.value, "B");
+	const confirm = find(modal[0], (n) => n.props?.["data-skill-tag-rename-confirm"] === "t-b")[0];
+	assert.equal(texts(confirm).join(""), "保存改名");
+	assert.equal(confirm.props.disabled, true, "与当前名称相同时不得保存");
+	assert.equal(find(modal[0], (n) => n.type === "button" && texts(n).join("") === "取消").length, 1);
+
+	// 输入新名称 → 保存按钮启用
+	nameInput[0].props.onChange({ target: { value: "Beta" } });
+	const patched = calls[calls.length - 1](st);
+	assert.equal(patched.renameTagName, "Beta");
+	const st2 = { ...st, ...patched };
+	const g2 = boot(plainReact, st2);
+	const tree2 = g2.Section(st2);
+	const confirm2 = find(tree2, (n) => n.props?.["data-skill-tag-rename-confirm"] === "t-b")[0];
+	assert.equal(confirm2.props.disabled, false, "合法新名称时保存应可用");
+});
+
+test("改名弹窗：取消 / Esc 关闭并清空草稿，不发送任何请求", () => {
+	const st = baseState({ view: "main", renameTagId: "t-b", renameTagName: "Beta" });
+	let loaded = false;
+	const helpers = loadHelpers();
+	void helpers;
+	// 用真实 boot 的记录 setState 断言关闭后的状态
+	const { Section, calls } = boot(plainReact, st);
+	const tree = Section(st);
+	const modal = find(tree, (n) => n.props?.["data-skill-tag-rename-modal"] === "t-b")[0];
+	modal.props.onKeyDown({ key: "Escape", stopPropagation() {} });
+	let patch = calls[calls.length - 1](st);
+	assert.equal(patch.renameTagId, null);
+	assert.equal(patch.renameTagName, "");
+
+	const nAfterEsc = calls.length;
+	modal.props.onKeyDown({ key: "a" });
+	assert.equal(calls.length, nAfterEsc, "非 Esc 键不触发状态变更");
+
+	find(modal, (n) => n.type === "button" && texts(n).join("") === "取消")[0].props.onClick();
+	patch = calls[calls.length - 1](st);
+	assert.equal(patch.renameTagId, null);
+	assert.equal(calls.length, nAfterEsc + 1, "取消只触发一次关闭状态变更，不发请求");
+});
+
+test("改名弹窗：IME 组合态下 Enter/Esc 不当成提交或关闭；名称未修改时 Enter 静默", () => {
+	const st = baseState({ view: "main", renameTagId: "t-b", renameTagName: "Beta" });
+	const { Section, calls } = boot(plainReact, st);
+	const tree = Section(st);
+	const modal = find(tree, (n) => n.props?.["data-skill-tag-rename-modal"] === "t-b")[0];
+	const before = calls.length;
+	modal.props.onKeyDown({ key: "Escape", isComposing: true });
+	assert.equal(calls.length, before, "输入法组合态下的 Esc 取消候选词，不得关闭弹窗");
+	const input = find(modal, (n) => n.type === "input" && n.props?.placeholder === "新的标签名称")[0];
+	input.props.onKeyDown({ key: "Enter", isComposing: true });
+	assert.equal(calls.length, before, "输入法组合态下的 Enter 是选词，不得提交");
+	assert.equal(modal.props.role, "dialog");
+	assert.equal(find(modal, (n) => n.props?.role === "alert").length, 0, "名称未修改时不该出现红色报错");
+});
+
+test("tag 联系 skill 左列：每个标签行有「改名」按钮（与「删除」并列），点击不改变选中标签并打开弹窗", () => {
+	const st = baseState({ view: "links", linkTagId: "t-a" });
+	const { Section, calls } = boot(plainReact, st);
+	const tree = Section(st);
+	const renameBtns = find(tree, (n) => n.type === "button" && texts(n).join("") === "改名");
+	assert.equal(renameBtns.length, TAGS.length, "左列每个标签一个「改名」按钮");
+	assert.equal(find(tree, (n) => n.type === "button" && texts(n).join("") === "删除").length, TAGS.length, "删除保留");
+
+	const btn = find(tree, (n) => n.props?.["data-skill-tag-rename"] === "t-b")[0];
+	let stopped = false;
+	btn.props.onClick({ stopPropagation() { stopped = true; } });
+	assert.equal(stopped, true, "点击改名不得冒泡触发选中");
+
+	// 模拟只派发改名相关 setState 的 router：先按真实顺序把行 onClick 排除（stopPropagation 已拦）
+	const patch = calls[calls.length - 1](st);
+	assert.equal(patch.renameTagId, "t-b");
+	assert.equal(patch.renameTagName, "B");
+	assert.equal(patch.linkTagId, "t-a", "不得改变当前选中的标签");
+	const st2 = { ...st, ...patch };
+	const g2 = boot(plainReact, st2);
+	const tree2 = g2.Section(st2);
+	const modal = find(tree2, (n) => n.props?.["data-skill-tag-rename-modal"] === "t-b");
+	assert.equal(modal.length, 1, "左列页也应渲染同一个改名弹窗");
+	assert.equal(find(modal[0], (n) => n.type === "input" && n.props?.placeholder === "新的标签名称")[0].props.value, "B");
+});
+
+test("改名弹窗：非改名页（主页面）不显示；未打开时不渲染徽标", () => {
+	const st = baseState({ view: "main" });
+	const { Section } = boot(plainReact, st);
+	assert.equal(find(Section(st), (n) => n.props?.["data-skill-tag-rename-modal"]).length, 0);
+});
+
 test("helpers.partitionStaleSkills：稳定分区，存活在前失效在后，内部保序", () => {
 	const helpers = loadHelpers();
 	const items = [{ skillId: "a" }, { skillId: "gone1" }, { skillId: "b" }, { skillId: "gone2" }];
