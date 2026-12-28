@@ -1,3 +1,39 @@
+## 0.1.24 — 2026-12-28 适配 DSH 0.4.0：工作区菜单、模型可见性口径与过滤重算
+
+DSH 升级到 0.4.0-rc.1 后本插件出现三处症状，逐一修复：
+
+- **工作区「管理标签」入口消失**：新宿主的工作区右键菜单首项从「重命名」改成
+  「编辑工作区…」，DOM 注入用的 `isWorkspaceMenu` 只认首项「重命名」，整份菜单
+  被跳过。0.4 起宿主提供官方 `ctx.contextMenus.register({ target: 'workspace' })`，
+  现改为走官方注册表（`registerWorkspaceMenuAction`），旧宿主才保留 DOM 注入；
+  兜底识别同时适配新首项「编辑工作区…」（`isWorkspaceMenu` 回归用例已补）。
+- **模型可见/仅手动/未注册分不清**：`splitModelVisible` 把「宿主完整目录里没有
+  这个名字」的候选默认算进 `modelVisible`。当贡献技能的插件没把技能注册进宿主
+  时（本次是 deck 仍在等旧 `timer` 服务），标签记录里的 30 个候选被全部显示成
+  「模型可见 30」。现改为：视角完整而目录无此名 → `unregistered`；视角不完整 →
+  `undeterminable`；`listSkills` 缺失/抛错也按视角不完整处理，不再拿空目录当
+  「宿主没注册」。
+- **过滤在 0.4 下失效**：`recomputeDenials` 原来先 `denied.clear()` 再算，而
+  0.4 的 `SkillRegistry` 新增了完成目录的 `collectCache`。重算期间并发的
+  `snapshot`（由 provider.list 的 freshen 触发）会看到空拒绝集并把**未过滤**目录
+  写进缓存；重算完 `before === after` 又不 `invalidate`，这份未过滤快照就长期
+  生效。现在先在新 Set 里算完、成功后才整体替换，失败保留旧拒绝集；并在
+  `agent-preset/selected`（preset 切换会换 agent scope 的父层）时重挂 per-agent
+  provider 并重算。
+- **workspace 存储域 v3 适配**：`Workspace.path` 已移除，改为经
+  `defaultEnvironmentId` 从 `workspaceRegistry.environments.mainDirectory()`
+  取主目录（旧 `path` 仍兜底），修复工作区/路径反查与项目级技能根扫描。
+
+关于 `/` 菜单只列 5 个技能：宿主 0.4 的菜单只列该会话的 `user-invocable` 技能，
+3 个官方技能（dsh-market-install-card / official-plugins / personalized-pages）
+本身 `userInvocable:false`，本就不该出现；其余 22 个是 `dsh-mattpocock-skills-deck`
+的技能，该插件 host 启动门仍在等 0.4 已改名的 `timer` 服务（现为 `std:timer`），
+27 个技能根本没注册进宿主。这属于 deck 的兼容问题（不是 skill-tag 的），修复 deck
+（把 `ctx.get("timer")` / `ctx.inject([..., "timer"])` 改为新服务）后它们会重新
+出现在模型目录与 `/` 菜单。
+
+验证：`node --test tests/*.test.mjs tests/*.mjs` 全套 291 项通过（新增/更新的
+`splitModelVisible`、`workspaceMainDirectoryOf`、`isWorkspaceMenu` 用例包含在内）。
 ## 0.1.23 — 2026-12-14 标签改名入口：两个标签列表页各加一个「改名」按钮
 
 此前只能通过 `POST /tags/rename` 改名，界面里没有入口（主页面列表与「tag 联系 skill」

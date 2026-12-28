@@ -132,6 +132,9 @@ export function createApiHandler(services, log, listSkills = null, resolveWorksp
 		// `snapshot({scope:agent})` 同源），才能拿到 preset / 插件 provider 贡献的
 		// 技能（aegis / mattpocock / archify 等根本不落在任何文件系统根里）。
 		let listed = [];
+		// listSkills 缺失 / 抛错时，这一趟并没有拿到可信的宿主 Catalog；
+		// 不能把空数组当成「宿主一个技能都没注册」，否则候选会被误判为未注册。
+		let listUnavailable = !listSkills;
 		if (listSkills) {
 			try {
 				// 第二参 hint = {conversationId, workspaceId}：让宿主能按会话解析出
@@ -139,11 +142,12 @@ export function createApiHandler(services, log, listSkills = null, resolveWorksp
 				listed = (await listSkills(cwd ?? undefined, hint ?? undefined)) ?? [];
 			} catch {
 				listed = [];
+				listUnavailable = true;
 			}
 		}
 		// 2026-11-03（#1）：这一趟宿主视角可不可信，决定 registered 能不能被当成
 		// "未注册"来读。发现器用 Symbol 挂在数组上（不进 JSON），listSkills 就是它。
-		const registryUnavailable = !viewIsComplete(listed);
+		const registryUnavailable = listUnavailable || !viewIsComplete(listed);
 		// 2026-11-02（缺陷 1+2）：catalog 必须带两样以前被丢掉的元数据，
 		// 否则前端无法区分「标签可见」与「模型可见」——
 		//   invocation: 宿主/扫描解析出的 {modelInvocable, userInvocable}

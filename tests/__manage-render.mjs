@@ -573,6 +573,9 @@ test("菜单识别：首项重命名 + 存在删除项即注入，项数变了�
 	// 宿主新增「在文件夹显示」后的三项形状 —— 正是用户报告里入口消失的那份菜单
 	assert.equal(helpers.isWorkspaceMenu(["重命名", "在文件夹显示", "删除工作区"]), true, "宿主加了菜单项后入口不得消失");
 	assert.equal(helpers.isWorkspaceMenu(["Rename", "Show in folder", "Delete workspace"]), true);
+	// 宿主 0.3/0.4：首项从「重命名」改成「编辑工作区…」
+	assert.equal(helpers.isWorkspaceMenu(["编辑工作区…", "在文件夹显示", "复制目录", "打开目录", "归档所有会话", "归档工作区", "删除工作区"]), true);
+	assert.equal(helpers.isWorkspaceMenu(["Edit workspace…", "Show in folder", "Delete workspace"]), true);
 	assert.equal(helpers.isWorkspaceMenu(["重命名", "删除工作区", "其他"]), true, "末尾多一项也不该丢");
 	// 非工作区菜单仍不碰
 	assert.equal(helpers.isWorkspaceMenu(["重命名"]), false, "只有一项不注入");

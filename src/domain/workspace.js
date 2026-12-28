@@ -186,7 +186,11 @@ export function splitModelVisible(visible, catalog = [], options = {}) {
 		// 显式未知，或视角不全导致"没问到"：连"宿主认不认这个名字"都没问清，
 		// 谈不上模型可见或仅手动。
 		if (registryUnavailable || (entry && entry.registered === null)) { undeterminable.push(name); continue; }
-		if (entry?.invocation?.modelInvocable === false) {
+		// 宿主视角完整、但目录里根本没有这个名字（标签记录着的技能没被任何 provider
+		// 注册，例如贡献它的插件在新版 DSH 下没启动）：只能是「宿主未注册」，
+		// 绝不能走默认分支算成「模型可见」。
+		if (!entry) { unregistered.push(name); continue; }
+		if (entry.invocation?.modelInvocable === false) {
 			userOnly.push({ name, reason: "disable-model-invocation" });
 			continue;
 		}
@@ -221,4 +225,35 @@ export function normalizeWorkspacePath(p) {
 	const s = String(p ?? "").trim();
 	if (s === "") return "";
 	return s.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+}
+
+/**
+ * 工作区的主目录。
+ *
+ * 0.4 起 workspace 存储域升到 v3：工作区不再直接持有 `path`，而是通过
+ * `defaultEnvironmentId` 指向一个环境，环境的第一项资源才是主目录
+ * （`workspaceRegistry.environments.mainDirectory(id)` / `environments.get(id).resources[0].path`）。
+ * 旧宿主仍返回 `entity.path` —— 作为兜底保留。
+ *
+ * @param {object|null|undefined} entity workspaceRegistry 的 Workspace 实体
+ * @param {{mainDirectory?:(id:string)=>string, get?:(id:string)=>object}|null|undefined} [environments]
+ * @returns {string|null}
+ */
+export function workspaceMainDirectoryOf(entity, environments) {
+	if (!entity) return null;
+	const envId = entity.defaultEnvironmentId;
+	if (envId !== undefined && envId !== null && environments) {
+		try {
+			if (typeof environments.mainDirectory === "function") {
+				const p = environments.mainDirectory(envId);
+				if (typeof p === "string" && p) return p;
+			}
+			if (typeof environments.get === "function") {
+				const env = environments.get(envId);
+				const p = env?.resources?.[0]?.path;
+				if (typeof p === "string" && p) return p;
+			}
+		} catch { /* 环境记录异常 → 继续尝试旧字段 */ }
+	}
+	return typeof entity.path === "string" && entity.path !== "" ? entity.path : null;
 }

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 
 import {
 	normalizeSkillIds, hasFilter, activeTagsOf, workspaceSkillView,
-	workspaceDeniedSkills, normalizeWorkspacePath, splitModelVisible,
+	workspaceDeniedSkills, normalizeWorkspacePath, workspaceMainDirectoryOf, splitModelVisible,
 } from "../src/domain/workspace.js";
 import { createServices } from "../src/service.js";
 import { createMemoryRepository } from "../src/storage/repository.js";
@@ -127,9 +127,20 @@ test("splitModelVisible：宿主未注册（自扫描兜底）的技能单独归
 	assert.deepEqual(out.userOnly, []);
 });
 
-test("splitModelVisible：catalog 里完全没有的名字按模型可见处理（不是本插件的判断范围）", () => {
+test("splitModelVisible：目录里完全没有的名字算「宿主未注册」，不能默认算模型可见", () => {
+	// 0.4 回归：贡献技能的插件没注册进宿主（例如 deck 卡在旧 timer 服务）时，
+	// 标签记录里还留着这个名字，但宿主目录里没有它 —— 它不是模型可见。
 	const out = splitModelVisible(["ghost"], []);
-	assert.deepEqual(out.modelVisible, ["ghost"]);
+	assert.deepEqual(out.modelVisible, []);
+	assert.deepEqual(out.unregistered, ["ghost"]);
+	assert.deepEqual(out.undeterminable, []);
+});
+
+test("splitModelVisible：视角不完整时目录里没有的名字只能是「不可判定」", () => {
+	const out = splitModelVisible(["ghost"], [], { registryUnavailable: true });
+	assert.deepEqual(out.modelVisible, []);
+	assert.deepEqual(out.unregistered, []);
+	assert.deepEqual(out.undeterminable, ["ghost"]);
 });
 
 test("splitModelVisible：宿主快照取不到时，没问到的名字进「不可判定」，绝不断言未注册", () => {
@@ -191,7 +202,10 @@ test("splitModelVisible：universe 口径不变 —— deny-shadow 仍用 visibl
 		candidates: [], universe: ["a", "b"],
 	};
 	const view = workspaceSkillView(p);
-	const split = splitModelVisible(view.visible, [{ name: "b", registered: true, invocation: { modelInvocable: false } }]);
+	const split = splitModelVisible(view.visible, [
+		{ name: "a", registered: true, invocation: { modelInvocable: true, userInvocable: true } },
+		{ name: "b", registered: true, invocation: { modelInvocable: false, userInvocable: true } },
+	]);
 	assert.deepEqual(view.visible, ["a", "b"], "标签口径仍是两条");
 	assert.deepEqual(split.modelVisible, ["a"], "模型口径只有一条");
 	assert.deepEqual([...workspaceDeniedSkills(p)].sort(), [], "屏蔽口径不受模型可见性影响");
@@ -201,6 +215,21 @@ test("normalizeWorkspacePath 统一分隔符/大小写/尾部分隔符", () => {
 	assert.equal(normalizeWorkspacePath("C:\\Users\\X\\Proj\\"), "c:\\users\\x\\proj");
 	assert.equal(normalizeWorkspacePath("C:/Users/X/Proj"), "c:\\users\\x\\proj");
 	assert.equal(normalizeWorkspacePath(null), "");
+});
+
+test("workspaceMainDirectoryOf：v3 工作区经 defaultEnvironmentId 取主目录，旧 path 继续兜底", () => {
+	const envs = {
+		mainDirectory: (id) => (id === "env-1" ? "C:\\work\\main" : (() => { throw new Error("unknown"); })()),
+		get: (id) => (id === "env-1" ? { resources: [{ kind: "dir", path: "C:\\work\\main" }] } : undefined),
+	};
+	assert.equal(workspaceMainDirectoryOf({ id: "w", defaultEnvironmentId: "env-1" }, envs), "C:\\work\\main");
+	// 只有 get 没有 mainDirectory 的实现也能取到第一项资源
+	assert.equal(workspaceMainDirectoryOf({ defaultEnvironmentId: "env-1" }, { get: envs.get }), "C:\\work\\main");
+	// 查不到环境时返回 null，绝不拿 undefined 当路径
+	assert.equal(workspaceMainDirectoryOf({ defaultEnvironmentId: "missing" }, { mainDirectory: envs.mainDirectory, get: envs.get }), null);
+	// 旧宿主 / 旧记录：直接返回 path
+	assert.equal(workspaceMainDirectoryOf({ path: "D:\\legacy" }, envs), "D:\\legacy");
+	assert.equal(workspaceMainDirectoryOf(null, envs), null);
 });
 
 // ── 服务层 ──────────────────────────────────────────────────────────────────
